@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bolivar Trade | Retiro</title>
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    
+    <style>
+        :root {
+            --primary: #00d4ff;
+            --dark-bg: #0f172a;
+            --card-bg: #1e293b;
+            --text: #f8fafc;
+            --success: #10b981;
+            --border: #334155;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, sans-serif; }
+        body { background-color: var(--dark-bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
+        
+        /* Header */
+        header {
+            background: rgba(15, 23, 42, 0.98);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky; top: 0; z-index: 100;
+            backdrop-filter: blur(10px);
+        }
+        .logo { font-size: 1.2rem; font-weight: 700; color: var(--primary); letter-spacing: 1px; }
+        .balance-display { 
+            font-size: 0.9rem; background: #334155; padding: 5px 12px; 
+            border-radius: 20px; border: 1px solid var(--primary); color: white;
+        }
+
+        /* Main Content */
+        main { flex: 1; padding: 20px; max-width: 600px; margin: 0 auto; width: 100%; }
+        
+        .card {
+            background: var(--card-bg); border-radius: 16px; padding: 20px;
+            margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border); animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        h2 { font-size: 1.1rem; margin-bottom: 15px; color: var(--primary); }
+        label { display: block; margin-bottom: 8px; font-size: 0.9rem; color: #94a3b8; }
+        
+        input {
+            width: 100%; padding: 12px; background: #0f172a; border: 1px solid #475569;
+            border-radius: 8px; color: white; font-size: 1rem; margin-bottom: 15px; outline: none;
+        }
+        input:focus { border-color: var(--primary); }
+
+        button {
+            width: 100%; padding: 14px; border: none; border-radius: 8px;
+            font-size: 1rem; font-weight: 600; cursor: pointer; transition: all 0.2s;
+        }
+        .btn-primary { background: var(--primary); color: #000; }
+        .btn-outline { background: transparent; border: 1px solid var(--primary); color: var(--primary); margin-top: 10px; }
+        .btn-danger { background: var(--danger); color: white; }
+
+        /* Loading Overlay */
+        .loader-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(15, 23, 42, 0.98);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 200; display: none;
+        }
+        .spinner {
+            width: 50px; height: 50px; border: 5px solid #334155;
+            border-top: 5px solid var(--primary); border-radius: 50%;
+            animation: spin 1s linear infinite; margin-bottom: 20px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* PIN Grid */
+        .pin-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 20px; }
+        .pin-dot { width: 100%; aspect-ratio: 1; background: #334155; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+        .pin-dot.active { background: var(--primary); color: #000; }
+
+        footer { text-align: center; padding: 20px; font-size: 0.8rem; color: #64748b; border-top: 1px solid var(--border); }
+        .alert { padding: 10px; border-radius: 8px; margin-bottom: 15px; font-size: 0.9rem; background: rgba(0, 212, 255, 0.1); color: var(--primary); border: 1px solid var(--primary); }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">BOLIVAR TRADE</div>
+        <div class="balance-display">Bs. <span id="user-balance">0.00</span></div>
+    </header>
+
+    <main id="main-view">
+        <!-- Dashboard -->
+        <div class="card">
+            <h2>Bienvenido a Bolivar Trade</h2>
+            <p style="color: #94a3b8; margin-bottom: 15px;">Gestiona tus inversiones y retiros de forma segura.</p>
+            <button class="btn-primary" onclick="startWithdraw()">Retirar Fondos</button>
+            <div style="height: 10px;"></div>
+            <button class="btn-outline" onclick="buyPinPage()">Comprar PIN</button>
+        </div>
+
+        <!-- Withdraw Form -->
+        <div id="withdraw-section" class="card hidden">
+            <h2>Detalles de Retiro</h2>
+            <label>Monto a retirar (Bs.)</label>
+            <input type="number" id="withdraw-amount" placeholder="Ej: 1000">
+            <label>Cuenta Bancaria / Móvil</label>
+            <input type="text" id="withdraw-account" placeholder="Número de cuenta">
+            <button class="btn-primary" onclick="processWithdrawInit()">Tap Withdraw</button>
+            <button class="btn-outline" onclick="cancelWithdraw()">Cancelar</button>
+        </div>
+
+        <!-- Fee Request -->
+        <div id="fee-request-view" class="card hidden">
+            <div class="alert">Se requiere una tarifa de procesamiento.</div>
+            <h2>Tarifa de Retiro</h2>
+            <p style="margin-bottom: 10px;">El monto es: <strong>Bs. <span id="display-fee">0</span></strong></p>
+            <button class="btn-primary" onclick="confirmPayFee()">Pagar Tarifa</button>
+        </div>
+
+        <!-- Message Instruction -->
+        <div id="message-instruction-view" class="card hidden">
+            <h2>Confirmación Pendiente</h2>
+            <p>Necesitas enviarme un mensaje para obtener los detalles finales.</p>
+            <button class="btn-primary" onclick="goToLoading('withdraw')">OK, Mensaje Enviado</button>
+        </div>
+
+        <!-- PIN Buy View -->
+        <div id="pin-buy-view" class="card hidden">
+            <h2>Comprar PIN de Retiro</h2>
+            <p>El costo del PIN es: <strong>Bs. <span id="pin-price-display">0</span></strong></p>
+            <button class="btn-primary" onclick="payPinPrice()">Pagar PIN</button>
+        </div>
+
+        <!-- PIN Entry View -->
+        <div id="pin-entry-view" class="card hidden">
+            <h2>Verificación de PIN</h2>
+            <p class="text-center" style="font-size: 0.9rem; color: #94a3b8;">Ingresa el código de 6 dígitos</p>
+            <div class="pin-grid" id="pin-dots">
+                <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+                <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+            </div>
+            <input type="password" id="pin-input" maxlength="6" placeholder="______" style="text-align: center; letter-spacing: 5px;">
+            <button class="btn-primary" onclick="verifyPin()">Verificar PIN</button>
+            <button class="btn-outline" onclick="resetPinView()">Cancelar</button>
+        </div>
+
+        <!-- Final Success -->
+        <div id="final-success-view" class="card hidden">
+            <h2 style="color: var(--success)">¡Pago Recibido!</h2>
+            <p>Tu retiro está casi completo. Estado: <strong>Pendiente</strong>.</p>
+            <p style="margin-bottom: 15px;">Necesitas contactar al soporte para finalizar.</p>
+            <button class="btn-primary" onclick="contactSupport()">Contactar Soporte</button>
+        </div>
+    </main>
+
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="loader-overlay">
+        <div class="spinner"></div>
+        <p>Procesando pago...</p>
+    </div>
+
+    <footer>
+        &copy; 2026 Bolivar Trade.<br>
+        <a href="admin.html" style="color: #475569; text-decoration: none;">Admin Login</a>
+    </footer>
+
+    <script>
+        // --- FIREBASE CONFIGURATION ---
+        // REPLACE THESE WITH YOUR OWN FROM FIREBASE CONSOLE
+        const firebaseConfig = {
+            apiKey: "AIzaSyC9xXzZzZzZzZzZzZzZzZzZzZzZzZzZzZz", // TODO: Replace with your key
+            authDomain: "your-project.firebaseapp.com", // TODO: Replace
+            databaseURL: "https://your-project-default-rtdb.firebaseio.com", // TODO: Replace
+            projectId: "your-project",
+            storageBucket: "your-project.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:abcdef"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // --- APP LOGIC ---
+        let appData = {};
+        let currentStep = 'dashboard';
+
+        // Listen for real-time changes from Admin
+        db.ref('config').onValue((snapshot) => {
+            const data = snapshot.val();
+            if(data) {
+                appData = data;
+                updateUI();
+                
+                // Check if admin approved the loading state
+                if(document.getElementById('loading-screen').style.display === 'flex') {
+                    if(appData.approved) {
+                        document.getElementById('loading-screen').style.display = 'none';
+                        showSection('pin-entry-view');
+                        // Clear approval flag so it doesn't happen again immediately
+                        db.ref('config/approved').set(false);
+                    }
+                }
+            }
+        });
+
+        function updateUI() {
+            document.getElementById('user-balance').innerText = (appData.balance || 0).toFixed(2);
+            document.getElementById('display-fee').innerText = (appData.withdrawFee || 0);
+            document.getElementById('pin-price-display').innerText = (appData.pinPrice || 0);
+        }
+
+        function showSection(id) {
+            document.querySelectorAll('.card').forEach(el => el.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function startWithdraw() { showSection('withdraw-section'); }
+        function cancelWithdraw() { showSection('main-view'); }
+        
+        function processWithdrawInit() {
+            const amount = parseFloat(document.getElementById('withdraw-amount').value);
+            const account = document.getElementById('withdraw-account').value;
+            
+            if(!amount || !account) return alert("Completa todos los campos.");
+            if(amount > (appData.balance || 0)) return alert("Saldo insuficiente.");
+
+            // Deduct balance
+            db.ref('users/current/balance').set(appData.balance - amount);
+            db.ref('users/current/account').set(account);
+            
+            showSection('fee-request-view');
+        }
+
+        function confirmPayFee() {
+            document.getElementById('loading-screen').style.display = 'flex';
+            setTimeout(() => {
+                document.getElementById('loading-screen').style.display = 'none';
+                showSection('message-instruction-view');
+            }, 2000);
+        }
+
+        function goToLoading(type) {
+            // Add message to DB
+            db.ref('messages').push({
+                text: "Usuario solicitó detalles de retiro.",
+                time: new Date().toISOString(),
+                status: 'pending'
+            });
+            
+            document.getElementById('loading-screen').style.display = 'flex';
+            // Now it waits for admin to set 'approved' to true in Firebase
+        }
+
+        function buyPinPage() { showSection('pin-buy-view'); }
+        function payPinPrice() {
+            document.getElementById('loading-screen').style.display = 'flex';
+            setTimeout(() => {
+                document.getElementById('loading-screen').style.display = 'none';
+                showSection('pin-entry-view');
+            }, 2000);
+        }
+
+        function verifyPin() {
+            const input = document.getElementById('pin-input').value;
+            if(input === (appData.pinCode || "")) {
+                showSection('final-success-view');
+            } else {
+                alert("PIN Incorrecto");
+            }
+        }
+
+        function resetPinView() { showSection('main-view'); }
+        
+        function contactSupport() {
+            db.ref('messages').push({
+                text: "Usuario necesita soporte para retiro.",
+                time: new Date().toISOString(),
+                status: 'support'
+            });
+            alert("Mensaje enviado a soporte.");
+        }
+    </script>
+</body>
+</html>
